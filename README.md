@@ -1,0 +1,102 @@
+# Stand Up
+
+A small walking reminder for the Omarchy bar. A walking icon sits in the bar;
+click it to set how often it should nudge you, or to turn it off. When the
+interval is up you get an Omarchy notification with **Show**, **I walked**, and
+**Snooze 5 min**, plus a short chime.
+
+## Install
+
+```sh
+bin/install
+```
+
+The installer asks where on the bar the widget should sit:
+
+- right of the clock (default)
+- left of the clock
+- far left, with the menu
+- far right, with the system icons
+- in the tray drawer
+
+For an unattended install, name the section yourself:
+
+```sh
+bin/install --section right
+```
+
+While editing the QML, `bin/install --link` symlinks the checkout into the
+plugin folder instead of copying it, so a save is enough to reload the plugin.
+
+## Use
+
+| Action | What it does |
+| --- | --- |
+| Left click the bar icon | Open the timer panel |
+| Right click | Pause or resume without opening the panel |
+| Middle click | Send a reminder now, to try the notification and chime |
+| In the panel | On/off, chime on/off, presets 15/30/45/60 minutes, a custom 1–480 minute interval, reset, snooze |
+
+The countdown survives a shell restart: the service keeps its state in
+`~/.local/state/omarchy/standup.json`. Settings shown in `shell.json` are the
+install-time defaults and a place to set values from the bar command; the
+service only reads that file, never writes it.
+
+## From a terminal
+
+The service listens on the `standup` IPC target:
+
+```sh
+omarchy-shell standup status
+omarchy-shell standup enable
+omarchy-shell standup disable
+omarchy-shell standup setInterval 45
+omarchy-shell standup snooze 10
+omarchy-shell standup done
+omarchy-shell standup remindNow
+```
+
+`omarchy-shell standup status` returns JSON with `enabled`, `intervalMinutes`,
+`sound`, `due`, `nextAt`, `remainingSeconds`, `nextAtTime`, and `statePath`.
+
+Settings can also be written with the bar's own command. The widget notices
+the change on its next five-second tick, even while the reminder is paused:
+
+```sh
+omarchy bar set dirk.standup intervalMinutes 20
+omarchy bar set dirk.standup enabled false
+```
+
+## Move or remove
+
+```sh
+omarchy bar move dirk.standup --section left
+omarchy plugin remove dirk.standup
+```
+
+Removing the plugin leaves `~/.local/state/omarchy/standup.json` in place, so a
+reinstall keeps your interval. Delete that file to start from the defaults.
+
+## How it works
+
+- `Service.qml` owns the single timer and the persisted state. The bar widget
+  is instantiated once per monitor, so the timer lives in the service and every
+  screen reads the same countdown.
+- `BarWidget.qml` is the bar button and the panel host.
+- `Panel.qml` supplies the keyboard-focused popup window; `PanelContent.qml` is
+  the UI inside it.
+- `Model.js` is the interval arithmetic, kept free of QML so `bin/test` can run
+  it under Node.
+- `i18n/en.json` holds every visible string and the notification text, read
+  through Omarchy's own `Translations`, so a language switch applies live and
+  other languages can be added as `i18n/<code>.json`.
+
+## Test
+
+```sh
+bin/test
+```
+
+## License
+
+MIT. See `LICENSE`.

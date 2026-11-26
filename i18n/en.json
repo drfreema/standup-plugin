@@ -1,0 +1,35 @@
+{
+  "bar.loading": "Stand Up",
+  "bar.due": "Time to get up and walk",
+  "bar.paused": "Paused — right-click to turn on",
+  "bar.tooltip": {
+    "one": "Next walk in %1 min — click to change",
+    "other": "Next walk in %1 min — click to change"
+  },
+  "panel.loading": "Loading…",
+  "panel.title": "Stand Up",
+  "panel.due": "Time to get up and walk",
+  "panel.paused": "Paused",
+  "panel.next": "Next walk in %1",
+  "panel.nextAt": "Next at %1",
+  "panel.minutes": {
+    "one": "%1 minute",
+    "other": "%1 minutes"
+  },
+  "panel.toggle": "Remind me to move",
+  "panel.toggleBody": "A nudge to stand up and walk around.",
+  "panel.sound": "Play a chime",
+  "panel.soundBody": "A short sound with the reminder.",
+  "panel.interval": "Remind me every",
+  "panel.custom": "Custom (minutes)",
+  "panel.walked": "I walked",
+  "panel.remindNow": "Remind me now",
+  "panel.snooze": "Snooze 5 min",
+  "panel.reset": "Reset timer",
+  "panel.hint": "Right-click the bar icon to pause without opening this panel.",
+  "notify.title": "Time to move",
+  "notify.body": "Time to stand up, stretch, and take a short walk.",
+  "notify.show": "Show",
+  "notify.done": "I walked",
+  "notify.snooze": "Snooze 5 min"
+}

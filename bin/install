@@ -1,0 +1,152 @@
+#!/bin/bash
+
+# Installs Stand Up into ~/.config/omarchy/plugins and puts it on the bar.
+#
+# The placement question is the point: a bar widget has six homes, and which
+# one feels right depends on what else the owner keeps in the bar. Pass
+# --section for an unattended install, or --yes to accept the default.
+
+set -euo pipefail
+
+id="dirk.standup"
+src="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+plugins_dir="$HOME/.config/omarchy/plugins"
+dest="$plugins_dir/$id"
+section=""
+assume_yes=0
+link=0
+
+fail() {
+  echo "standup install: $*" >&2
+  exit 1
+}
+
+usage() {
+  cat <<USAGE
+Usage: bin/install [--section <left|centerBegin|center|centerEnd|tray|right>] [--yes] [--link]
+
+  --section  Put the widget in this bar section without asking.
+  --yes      Accept the default section (right of the clock) when no
+             section is given.
+  --link     Symlink this checkout into the plugin folder instead of
+             copying it. Useful while editing the QML.
+USAGE
+}
+
+while (( $# > 0 )); do
+  case "$1" in
+    --section)
+      section="${2:-}"
+      shift 2
+      ;;
+    --section=*)
+      section="${1#*=}"
+      shift
+      ;;
+    --yes | -y)
+      assume_yes=1
+      shift
+      ;;
+    --link)
+      link=1
+      shift
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    *)
+      fail "unknown option: $1"
+      ;;
+  esac
+done
+
+valid_section() {
+  [[ $1 =~ ^(left|centerBegin|center|centerEnd|tray|right)$ ]]
+}
+
+choose_section() {
+  [[ -z $section ]] || return 0
+  if (( assume_yes )) || [[ ! -t 0 || ! -t 1 ]]; then
+    section="centerEnd"
+    echo "No section chosen; using right of the clock (centerEnd)." >&2
+    return 0
+  fi
+
+  local choice
+  choice=$(gum choose \
+    --header "Where should Stand Up sit on the bar?" \
+    --selected "Right of the clock" \
+    "Right of the clock" \
+    "Left of the clock" \
+    "Far left, with the menu" \
+    "Far right, with the system icons" \
+    "In the tray drawer") || fail "cancelled"
+
+  case "$choice" in
+    "Right of the clock") section="centerEnd" ;;
+    "Left of the clock") section="centerBegin" ;;
+    "Far left, with the menu") section="left" ;;
+    "Far right, with the system icons") section="right" ;;
+    "In the tray drawer") section="tray" ;;
+    *) fail "unknown section: $choice" ;;
+  esac
+}
+
+choose_section
+valid_section "$section" || fail "section must be left, centerBegin, center, centerEnd, tray, or right"
+
+mkdir -p "$plugins_dir"
+
+if (( link )); then
+  if [[ -L $dest ]]; then
+    rm -f "$dest"
+  elif [[ -e $dest ]]; then
+    fail "$dest already exists and is not a symlink; remove it first with: omarchy plugin remove $id"
+  fi
+  ln -s "$src" "$dest"
+  echo "Linked $src to $dest."
+else
+  if [[ -L $dest ]]; then
+    rm -f "$dest"
+  fi
+  mkdir -p "$dest"
+  # A copy, not a link: the plugin keeps working if the checkout moves, and
+  # `omarchy plugin remove` treats it as an ordinary local plugin. Source,
+  # tests, and the installer itself stay out of the shell's plugin folder.
+  rsync -a --delete \
+    --exclude '.git/' \
+    --exclude 'tests/' \
+    --exclude 'bin/' \
+    "$src/" "$dest/"
+  echo "Installed $dest."
+fi
+
+# The shell rescans on its own when the folder changes, but enabling needs the
+# plugin to be in the catalog first, so ask for a scan and wait for our id.
+if command -v omarchy-shell >/dev/null 2>&1 && omarchy-shell shell ping >/dev/null 2>&1; then
+  omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
+  for _ in $(seq 1 50); do
+    if omarchy-plugin-catalog 2>/dev/null | jq -e --arg id "$id" 'any(.[]; .id == $id)' >/dev/null 2>&1; then
+      break
+    fi
+    sleep 0.1
+  done
+
+  if ! omarchy-plugin-catalog 2>/dev/null | jq -e --arg id "$id" 'any(.[]; .id == $id)' >/dev/null 2>&1; then
+    fail "the shell did not discover $id; check the manifest and the shell log"
+  fi
+
+  if ! omarchy plugin enable "$id" --section "$section"; then
+    fail "the plugin is installed but the bar refused the placement; try: omarchy bar put $id --section $section"
+  fi
+  echo
+  echo "Stand Up is in the bar. Click the walking icon to set the interval."
+  echo "Right-click it to pause or resume; middle-click to try the reminder now."
+else
+  echo
+  echo "omarchy-shell is not running. Stand Up is installed and will appear on the bar at the next login."
+fi
+
+echo "Log:    journalctl --user -f -g 'dirk.standup'"
+echo "Status: omarchy-shell standup status"

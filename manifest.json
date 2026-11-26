@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "id": "dirk.standup",
+  "name": "Stand Up",
+  "version": "1.0.0",
+  "author": "Dirk",
+  "license": "MIT",
+  "description": "A bar icon that reminds you to get up and walk around every so often, with the interval and on/off switch one click away.",
+  "kinds": [
+    "bar-widget",
+    "service"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml",
+    "service": "Service.qml"
+  },
+  "barWidget": {
+    "displayName": "Stand Up",
+    "description": "Reminds you to get up and walk around",
+    "category": "Health",
+    "aliases": [
+      "walk",
+      "stand",
+      "move",
+      "break",
+      "posture",
+      "sitting"
+    ],
+    "allowMultiple": false,
+    "defaultSection": "centerEnd",
+    "defaults": {
+      "enabled": true,
+      "intervalMinutes": 30,
+      "sound": true
+    },
+    "schema": [
+      {
+        "key": "enabled",
+        "type": "boolean",
+        "label": "Remind me to get up and walk",
+        "defaultValue": true
+      },
+      {
+        "key": "intervalMinutes",
+        "type": "number",
+        "label": "Minutes between reminders",
+        "defaultValue": 30
+      },
+      {
+        "key": "sound",
+        "type": "boolean",
+        "label": "Play a chime with the reminder",
+        "defaultValue": true
+      }
+    ]
+  }
+}
