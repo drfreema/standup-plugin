@@ -38,6 +38,12 @@ QtObject {
   property int intervalMinutes: Model.DEFAULT_MINUTES
   property bool sound: true
   property bool lockScreen: false
+  // True while the session is locked. The countdown is frozen and the chime
+  // stays quiet; unlocking shifts the deadline forward by the time spent
+  // locked, so a break is paused rather than skipped.
+  property bool screenLocked: false
+  // Wall-clock time the countdown was frozen, 0 when it is running.
+  property real pausedAt: 0
   // Epoch milliseconds, persisted so the countdown survives a shell restart.
   property real nextAt: 0
   // True from the moment a reminder fires until it is walked or snoozed.
@@ -83,6 +89,15 @@ QtObject {
     onTriggered: root.lockNow()
   }
 
+  // Omarchy's own lock detector: exit 0 when an ext-session-lock is active,
+  // 1 when it is not, 2 when Hyprland cannot tell (treated as unlocked). A
+  // five-second poll matches the beat and costs about a millisecond of CPU.
+  property Process lockProbe: Process {
+    command: ["omarchy-hyprland-session-locked"]
+    running: false
+    onExited: function(code) { root.setScreenLocked(code === 0) }
+  }
+
   // Written with setText() and read once at startup. watchChanges stays off:
   // this plugin is the only writer, so there is no echo to chase.
   property FileView stateFile: FileView {
@@ -126,10 +141,14 @@ QtObject {
         ? saved.entry : root.coreJson(saved.entry)
       previousCore = root.parseCore(root.lastEntryCore)
     } else {
-      root.enabled = entryCore ? entryCore.enabled : true
-      root.intervalMinutes = entryCore ? entryCore.intervalMinutes : root.defaultMinutes
-      root.sound = entryCore ? entryCore.sound : true
-      root.lockScreen = entryCore ? entryCore.lockScreen : false
+      root.enabled = entryCore && entryCore.enabled !== undefined
+        ? entryCore.enabled : true
+      root.intervalMinutes = entryCore && entryCore.intervalMinutes !== undefined
+        ? entryCore.intervalMinutes : root.defaultMinutes
+      root.sound = entryCore && entryCore.sound !== undefined
+        ? entryCore.sound : true
+      root.lockScreen = entryCore && entryCore.lockScreen !== undefined
+        ? entryCore.lockScreen : false
       root.due = !!(entry && entry.due === true)
       root.nextAt = Number(entry && entry.nextAt) || 0
       root.lastEntryCore = entryJson
@@ -173,6 +192,9 @@ QtObject {
     // must still reach the file.
     root.lastSaved = saved ? String(stateFile.text()).trim() : ""
     Qt.callLater(root.save)
+    // Learn the lock state before the first beat, so a reminder due seconds
+    // after a shell restart does not chime at a locked screen.
+    if (root.enabled) Qt.callLater(root.probeLock)
   }
 
   function entrySettings() {
@@ -189,26 +211,28 @@ QtObject {
     return null
   }
 
-  // Only the settings the bar entry owns. `due` and `nextAt` are this
-  // service's business and are never read back out of the bar config.
+  // Only the keys the bar entry actually carries, normalized. Missing keys are
+  // left out rather than filled with defaults: `omarchy bar set` writes one key
+  // at a time, and a default-filled core would read the untouched keys as
+  // instructions to reset them, wiping values set in the panel.
   function coreOf(entry) {
     if (!entry) return null
-    return {
-      enabled: Model.boolSetting(entry.enabled, true),
-      intervalMinutes: Model.clampMinutes(entry.intervalMinutes),
-      sound: Model.boolSetting(entry.sound, true),
-      lockScreen: Model.boolSetting(entry.lockScreen, false)
-    }
+    var core = {}
+    if (entry.enabled !== undefined) core.enabled = Model.boolSetting(entry.enabled, true)
+    if (entry.intervalMinutes !== undefined) core.intervalMinutes = Model.clampMinutes(entry.intervalMinutes)
+    if (entry.sound !== undefined) core.sound = Model.boolSetting(entry.sound, true)
+    if (entry.lockScreen !== undefined) core.lockScreen = Model.boolSetting(entry.lockScreen, false)
+    return core
   }
 
   function coreJson(core) {
     if (!core) return ""
-    return JSON.stringify({
-      enabled: Model.boolSetting(core.enabled, true),
-      intervalMinutes: Model.clampMinutes(core.intervalMinutes),
-      sound: Model.boolSetting(core.sound, true),
-      lockScreen: Model.boolSetting(core.lockScreen, false)
-    })
+    var encoded = {}
+    if (core.enabled !== undefined) encoded.enabled = Model.boolSetting(core.enabled, true)
+    if (core.intervalMinutes !== undefined) encoded.intervalMinutes = Model.clampMinutes(core.intervalMinutes)
+    if (core.sound !== undefined) encoded.sound = Model.boolSetting(core.sound, true)
+    if (core.lockScreen !== undefined) encoded.lockScreen = Model.boolSetting(core.lockScreen, false)
+    return JSON.stringify(encoded)
   }
 
   function parseCore(text) {
@@ -218,28 +242,32 @@ QtObject {
     return parsed && typeof parsed === "object" ? parsed : null
   }
 
-  // Apply only the keys that differ from the entry we saw last. The bar entry
-  // carries all four settings at once, so adopting it wholesale would let a
-  // stale value overwrite a newer one from the panel.
+  // Apply only the keys the entry actually carries and that differ from the
+  // entry we saw last. Keys the entry does not mention are left alone, so
+  // `omarchy bar set intervalMinutes 20` cannot reset the chime or lock toggles
+  // that were set from the panel.
   function applyEntryCore(core, previous) {
     if (!core) return false
     var prev = previous || null
-    var enabledChanged = !prev || core.enabled !== prev.enabled
-    var intervalChanged = !prev || core.intervalMinutes !== prev.intervalMinutes
-    var soundChanged = !prev || core.sound !== prev.sound
-    var lockChanged = !prev || core.lockScreen !== prev.lockScreen
+    var enabledChanged = core.enabled !== undefined && (!prev || core.enabled !== prev.enabled)
+    var intervalChanged = core.intervalMinutes !== undefined && (!prev || core.intervalMinutes !== prev.intervalMinutes)
+    var soundChanged = core.sound !== undefined && (!prev || core.sound !== prev.sound)
+    var lockChanged = core.lockScreen !== undefined && (!prev || core.lockScreen !== prev.lockScreen)
     if (!enabledChanged && !intervalChanged && !soundChanged && !lockChanged) return false
 
-    root.intervalMinutes = core.intervalMinutes
-    root.sound = core.sound
-    root.lockScreen = core.lockScreen
-    if (!root.lockScreen) root.lockTimer.stop()
+    if (intervalChanged) root.intervalMinutes = core.intervalMinutes
+    if (soundChanged) root.sound = core.sound
+    if (lockChanged) {
+      root.lockScreen = core.lockScreen
+      if (!root.lockScreen) root.lockTimer.stop()
+    }
     if (enabledChanged) root.enabled = core.enabled
     if (enabledChanged || intervalChanged) {
       root.due = false
       if (root.enabled) {
         root.nextAt = Model.nextAtAfter(Date.now(), root.intervalMinutes)
         root.remainingSeconds = Model.remainingSeconds(root.nextAt, Date.now())
+        root.anchorSchedule()
       } else {
         root.remainingSeconds = 0
       }
@@ -288,12 +316,56 @@ QtObject {
 
     var previous = root.parseCore(root.lastEntryCore)
     root.lastEntryCore = encoded
-    if (root.applyEntryCore(core, previous)) root.save()
+    root.applyEntryCore(core, previous)
+    // The baseline may have changed even when no setting did (a key removed by
+    // hand), and the state file should remember it.
+    root.save()
+  }
+
+  function probeLock() {
+    if (!root.lockProbe.running) root.lockProbe.running = true
+  }
+
+  // Called when the probe reports a transition. Locking freezes the countdown;
+  // unlocking pushes the deadline forward by exactly the time spent locked, so
+  // a break is paused rather than restarted or skipped.
+  function setScreenLocked(value) {
+    var locked = value === true
+    if (locked === root.screenLocked) return
+    root.screenLocked = locked
+
+    if (locked) {
+      root.pausedAt = Date.now()
+      // The screen is already going away; a pending lock would only run again.
+      root.lockTimer.stop()
+      return
+    }
+
+    if (root.pausedAt > 0) {
+      var pausedFor = Date.now() - root.pausedAt
+      if (pausedFor > 0 && root.nextAt > 0) {
+        root.nextAt = root.nextAt + pausedFor
+        root.remainingSeconds = Model.remainingSeconds(root.nextAt, Date.now())
+        root.save()
+      }
+      root.pausedAt = 0
+    }
+  }
+
+  // A new deadline handed out while the screen is locked must also move the
+  // freeze point, or unlocking would shift the fresh deadline by the whole
+  // time spent locked.
+  function anchorSchedule() {
+    if (root.screenLocked) root.pausedAt = Date.now()
   }
 
   function check() {
     if (!root.loaded) return
     root.syncEntry()
+    if (root.enabled) root.probeLock()
+    // Nothing may chime or notify at a locked screen; the probe notices the
+    // unlock and resumes the countdown.
+    if (root.screenLocked) return
     if (!root.enabled) return
     var now = Date.now()
     root.remainingSeconds = Model.remainingSeconds(root.nextAt, now)
@@ -301,7 +373,7 @@ QtObject {
   }
 
   function fire(withLock) {
-    if (!root.loaded) return
+    if (!root.loaded || root.screenLocked) return
     var now = Date.now()
     root.lockTimer.stop()
     root.due = true
@@ -342,6 +414,9 @@ QtObject {
     // is locked, and the screensaver is suppressed exactly as `omarchy system
     // lock` does it.
     Quickshell.execDetached(["omarchy-system-lock"])
+    // Assume it took: the countdown is frozen until the probe sees the unlock.
+    // If the lock failed, the next probe clears this within five seconds.
+    root.setScreenLocked(true)
   }
 
   // A fixed command, never built from user text: whichever of the usual
@@ -358,6 +433,7 @@ QtObject {
     if (next === root.enabled) {
       if (next && !root.nextAt) {
         root.nextAt = Model.nextAtAfter(Date.now(), root.intervalMinutes)
+        root.anchorSchedule()
         root.save()
       }
       return "ok"
@@ -368,6 +444,7 @@ QtObject {
     if (next) {
       root.nextAt = Model.nextAtAfter(Date.now(), root.intervalMinutes)
       root.remainingSeconds = Model.remainingSeconds(root.nextAt, Date.now())
+      root.anchorSchedule()
     } else {
       root.remainingSeconds = 0
     }
@@ -388,6 +465,7 @@ QtObject {
     if (root.enabled) {
       root.nextAt = Model.nextAtAfter(Date.now(), minutes)
       root.remainingSeconds = Model.remainingSeconds(root.nextAt, Date.now())
+      root.anchorSchedule()
     }
     root.save()
     return "ok"
@@ -412,6 +490,7 @@ QtObject {
     root.lockTimer.stop()
     root.nextAt = Model.nextAtAfter(Date.now(), root.intervalMinutes)
     root.remainingSeconds = Model.remainingSeconds(root.nextAt, Date.now())
+    root.anchorSchedule()
     root.save()
     return "ok"
   }
@@ -422,6 +501,7 @@ QtObject {
     root.lockTimer.stop()
     root.nextAt = Model.nextAtAfter(Date.now(), length)
     root.remainingSeconds = Model.remainingSeconds(root.nextAt, Date.now())
+    root.anchorSchedule()
     root.save()
     return "ok"
   }
@@ -437,6 +517,7 @@ QtObject {
       intervalMinutes: root.intervalMinutes,
       sound: root.sound,
       lockScreen: root.lockScreen,
+      screenLocked: root.screenLocked,
       due: root.due,
       nextAt: Math.round(root.nextAt),
       remainingSeconds: root.remainingSeconds,

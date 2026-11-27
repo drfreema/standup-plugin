@@ -61,8 +61,8 @@ omarchy-shell standup remindNow
 ```
 
 `omarchy-shell standup status` returns JSON with `enabled`, `intervalMinutes`,
-`sound`, `lockScreen`, `due`, `nextAt`, `remainingSeconds`, `nextAtTime`, and
-`statePath`.
+`sound`, `lockScreen`, `screenLocked`, `due`, `nextAt`, `remainingSeconds`,
+`nextAtTime`, and `statePath`.
 
 Settings can also be written with the bar's own command. The widget notices
 the change on its next five-second tick, even while the reminder is paused:
@@ -73,7 +73,9 @@ omarchy bar set drfreema.standup enabled false
 omarchy bar set drfreema.standup lockScreen true
 ```
 
-## Screen lock
+Only the key you name is changed: a command like `omarchy bar set
+drfreema.standup intervalMinutes 20` leaves the chime and screen-lock switches
+set in the panel alone.
 
 **Lock the screen** is off by default. When it is on, a scheduled reminder
 notifies and chimes as usual, then locks the session after a 60-second grace
@@ -85,6 +87,13 @@ The lock goes through `omarchy system lock`, so the keyboard layout is reset,
 1Password is locked, and the screensaver is suppressed, just as when you lock
 the desktop yourself. A manual **Remind me now** (middle-click) never locks: it
 is there to try the notification, not to throw you out of your session.
+
+While the screen is locked — by this plugin or by you — the countdown is frozen
+and no reminder or chime goes off. Unlocking resumes it: the deadline moves
+forward by the time spent locked, so a break is paused instead of lost. The
+lock state is checked every five seconds using Omarchy's own
+`omarchy-hyprland-session-locked` helper. A shell restart during a lock starts
+a fresh interval when you unlock.
 
 ## Move or remove
 
