@@ -80,8 +80,11 @@ set in the panel alone.
 **Lock the screen** is off by default. When it is on, a scheduled reminder
 notifies and chimes as usual, then locks the session after a 60-second grace
 period. Press **I walked**, **Snooze 5 min**, pause the reminder, or change the
-interval during that minute and the lock is called off. The grace period is not
-persisted, so restarting the shell while it runs cancels the pending lock.
+interval during that minute and the lock is called off. The countdown is frozen
+for the whole grace period — otherwise a one-minute reminder would become due
+again just as the screen locks and chime into a locked session. The grace period
+is not persisted, so restarting the shell while it runs cancels the pending
+lock.
 
 The lock goes through `omarchy system lock`, so the keyboard layout is reset,
 1Password is locked, and the screensaver is suppressed, just as when you lock
@@ -92,8 +95,10 @@ While the screen is locked — by this plugin or by you — the countdown is fro
 and no reminder or chime goes off. Unlocking resumes it: the deadline moves
 forward by the time spent locked, so a break is paused instead of lost. The
 lock state is checked every five seconds using Omarchy's own
-`omarchy-hyprland-session-locked` helper. A shell restart during a lock starts
-a fresh interval when you unlock.
+`omarchy-hyprland-session-locked` helper. Two consecutive unlocked readings are
+required before resuming, so a probe landing during the lock transition cannot
+restart the timer. A shell restart during a lock starts a fresh interval when
+you unlock.
 
 ## Move or remove
 

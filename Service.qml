@@ -42,8 +42,16 @@ QtObject {
   // stays quiet; unlocking shifts the deadline forward by the time spent
   // locked, so a break is paused rather than skipped.
   property bool screenLocked: false
+  // Set from the moment a reminder fires until the lock actually engages. The
+  // countdown is frozen for the whole grace period: with a one-minute interval
+  // it would otherwise become due again exactly as the screen locks.
+  property bool lockPending: false
   // Wall-clock time the countdown was frozen, 0 when it is running.
   property real pausedAt: 0
+  property real lockedAt: 0
+  // A single "unlocked" probe during the lock transition is not proof; require
+  // two in a row, and give the lock surface time to appear first.
+  property int unlockVotes: 0
   // Epoch milliseconds, persisted so the countdown survives a shell restart.
   property real nextAt: 0
   // True from the moment a reminder fires until it is walked or snoozed.
@@ -95,7 +103,25 @@ QtObject {
   property Process lockProbe: Process {
     command: ["omarchy-hyprland-session-locked"]
     running: false
-    onExited: function(code) { root.setScreenLocked(code === 0) }
+    onExited: function(code) {
+      if (code === 0) {
+        root.unlockVotes = 0
+        root.setScreenLocked(true)
+        return
+      }
+      if (!root.screenLocked) {
+        root.unlockVotes = 0
+        return
+      }
+      // Do not resume on the first "unlocked" reading: the lock surface may
+      // still be coming up, and the helper can miss it for a beat.
+      if (Date.now() - root.lockedAt < 15000) return
+      root.unlockVotes = root.unlockVotes + 1
+      if (root.unlockVotes >= 2) {
+        root.unlockVotes = 0
+        root.setScreenLocked(false)
+      }
+    }
   }
 
   // Written with setText() and read once at startup. watchChanges stays off:
@@ -257,10 +283,8 @@ QtObject {
 
     if (intervalChanged) root.intervalMinutes = core.intervalMinutes
     if (soundChanged) root.sound = core.sound
-    if (lockChanged) {
-      root.lockScreen = core.lockScreen
-      if (!root.lockScreen) root.lockTimer.stop()
-    }
+    root.cancelPendingLock()
+    if (lockChanged) root.lockScreen = core.lockScreen
     if (enabledChanged) root.enabled = core.enabled
     if (enabledChanged || intervalChanged) {
       root.due = false
@@ -329,6 +353,11 @@ QtObject {
   // Called when the probe reports a transition. Locking freezes the countdown;
   // unlocking pushes the deadline forward by exactly the time spent locked, so
   // a break is paused rather than restarted or skipped.
+  function cancelPendingLock() {
+    root.lockTimer.stop()
+    root.lockPending = false
+  }
+
   function setScreenLocked(value) {
     var locked = value === true
     if (locked === root.screenLocked) return
@@ -336,8 +365,10 @@ QtObject {
 
     if (locked) {
       root.pausedAt = Date.now()
+      root.lockedAt = root.pausedAt
+      root.unlockVotes = 0
       // The screen is already going away; a pending lock would only run again.
-      root.lockTimer.stop()
+      root.cancelPendingLock()
       return
     }
 
@@ -345,9 +376,13 @@ QtObject {
       var pausedFor = Date.now() - root.pausedAt
       if (pausedFor > 0 && root.nextAt > 0) {
         root.nextAt = root.nextAt + pausedFor
-        root.remainingSeconds = Model.remainingSeconds(root.nextAt, Date.now())
-        root.save()
+      } else if (root.enabled && root.nextAt <= 0) {
+        // A reminder was frozen before its lock, so there is no deadline to
+        // shift. Give the owner a full interval from the unlock instead.
+        root.nextAt = Model.nextAtAfter(Date.now(), root.intervalMinutes)
       }
+      root.remainingSeconds = Model.remainingSeconds(root.nextAt, Date.now())
+      root.save()
       root.pausedAt = 0
     }
   }
@@ -363,9 +398,9 @@ QtObject {
     if (!root.loaded) return
     root.syncEntry()
     if (root.enabled) root.probeLock()
-    // Nothing may chime or notify at a locked screen; the probe notices the
-    // unlock and resumes the countdown.
-    if (root.screenLocked) return
+    // Nothing may chime or notify at a locked screen, or while a reminder is
+    // waiting for its lock — the grace period is part of the pause.
+    if (root.screenLocked || root.lockPending) return
     if (!root.enabled) return
     var now = Date.now()
     root.remainingSeconds = Model.remainingSeconds(root.nextAt, now)
@@ -373,14 +408,22 @@ QtObject {
   }
 
   function fire(withLock) {
-    if (!root.loaded || root.screenLocked) return
+    if (!root.loaded || root.screenLocked || root.lockPending) return
     var now = Date.now()
-    root.lockTimer.stop()
+    root.cancelPendingLock()
     root.due = true
     root.remainingSeconds = 0
-    // Schedule the next break before the notification goes out, so ignoring
-    // this one does not turn into a notification storm.
-    if (root.enabled) root.nextAt = Model.nextAtAfter(now, root.intervalMinutes)
+    root.lockPending = withLock === true && root.lockScreen && root.enabled
+    if (root.lockPending) {
+      // Freeze the countdown until the screen locks and is unlocked again.
+      // Otherwise a one-minute reminder becomes due mid-grace, right as the
+      // lock fires, and chimes into a locked session.
+      root.nextAt = 0
+    } else if (root.enabled) {
+      // Schedule the next break before the notification goes out, so ignoring
+      // this one does not turn into a notification storm.
+      root.nextAt = Model.nextAtAfter(now, root.intervalMinutes)
+    }
     root.save()
 
     var body = root.strings.t("notify.body",
@@ -405,18 +448,20 @@ QtObject {
     // scheduled reminder does, after the grace period, and the check at the
     // end of that period also catches "I walked", "Snooze", a pause, or an
     // interval change made in the meantime.
-    if (withLock === true && root.lockScreen && root.enabled) root.lockTimer.restart()
+    if (root.lockPending) root.lockTimer.restart()
   }
 
   function lockNow() {
     if (!root.loaded || !root.due || !root.lockScreen || !root.enabled) return
+    root.cancelPendingLock()
+    // Assume it took: the countdown stays frozen until the probe sees the
+    // unlock. Set this before spawning the command so a beat landing in the
+    // same instant cannot fire another reminder.
+    root.setScreenLocked(true)
     // The desktop's own lock path, so the keyboard layout is reset, 1Password
     // is locked, and the screensaver is suppressed exactly as `omarchy system
     // lock` does it.
     Quickshell.execDetached(["omarchy-system-lock"])
-    // Assume it took: the countdown is frozen until the probe sees the unlock.
-    // If the lock failed, the next probe clears this within five seconds.
-    root.setScreenLocked(true)
   }
 
   // A fixed command, never built from user text: whichever of the usual
@@ -440,7 +485,7 @@ QtObject {
     }
     root.enabled = next
     root.due = false
-    root.lockTimer.stop()
+    root.cancelPendingLock()
     if (next) {
       root.nextAt = Model.nextAtAfter(Date.now(), root.intervalMinutes)
       root.remainingSeconds = Model.remainingSeconds(root.nextAt, Date.now())
@@ -461,7 +506,7 @@ QtObject {
     if (minutes === root.intervalMinutes) return "ok"
     root.intervalMinutes = minutes
     root.due = false
-    root.lockTimer.stop()
+    root.cancelPendingLock()
     if (root.enabled) {
       root.nextAt = Model.nextAtAfter(Date.now(), minutes)
       root.remainingSeconds = Model.remainingSeconds(root.nextAt, Date.now())
@@ -479,7 +524,7 @@ QtObject {
 
   function setLockScreen(value) {
     root.lockScreen = value === true || value === "true" || value === 1 || value === "1" || value === "on"
-    if (!root.lockScreen) root.lockTimer.stop()
+    if (!root.lockScreen) root.cancelPendingLock()
     root.save()
     return "ok"
   }
@@ -487,7 +532,7 @@ QtObject {
   // The break is over: count a full interval from now.
   function done() {
     root.due = false
-    root.lockTimer.stop()
+    root.cancelPendingLock()
     root.nextAt = Model.nextAtAfter(Date.now(), root.intervalMinutes)
     root.remainingSeconds = Model.remainingSeconds(root.nextAt, Date.now())
     root.anchorSchedule()
@@ -498,7 +543,7 @@ QtObject {
   function snooze(minutes) {
     var length = Model.clampMinutes(minutes, root.snoozeMinutes)
     root.due = false
-    root.lockTimer.stop()
+    root.cancelPendingLock()
     root.nextAt = Model.nextAtAfter(Date.now(), length)
     root.remainingSeconds = Model.remainingSeconds(root.nextAt, Date.now())
     root.anchorSchedule()
@@ -518,6 +563,7 @@ QtObject {
       sound: root.sound,
       lockScreen: root.lockScreen,
       screenLocked: root.screenLocked,
+      lockPending: root.lockPending,
       due: root.due,
       nextAt: Math.round(root.nextAt),
       remainingSeconds: root.remainingSeconds,
