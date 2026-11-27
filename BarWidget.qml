@@ -10,9 +10,9 @@ import qs.Ui
 // the notification can be tried without waiting half an hour.
 BarWidget {
   id: root
-  moduleName: "dirk.standup"
+  moduleName: "drfreema.standup"
 
-  readonly property string pluginId: "dirk.standup"
+  readonly property string pluginId: "drfreema.standup"
   readonly property string icon: "\uF0583"
 
   // serviceFor() reads the shell's service map, so this binding fills in as

@@ -14,12 +14,12 @@ import "Model.js" as Model
 // shell.json. Writing inline bar settings makes the shell rebuild the bar,
 // which can re-enter the write and take the whole desktop down; reading the
 // bar entry is safe, so the plugin only ever reads it. An edit made there
-// (`omarchy bar set dirk.standup intervalMinutes 20`) is picked up on the
+// (`omarchy bar set drfreema.standup intervalMinutes 20`) is picked up on the
 // next beat and stored in the state file.
 QtObject {
   id: root
 
-  property string pluginId: "dirk.standup"
+  property string pluginId: "drfreema.standup"
   property string ipcTarget: "standup"
 
   // Injected by omarchy-shell.

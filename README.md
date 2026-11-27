@@ -63,15 +63,15 @@ Settings can also be written with the bar's own command. The widget notices
 the change on its next five-second tick, even while the reminder is paused:
 
 ```sh
-omarchy bar set dirk.standup intervalMinutes 20
-omarchy bar set dirk.standup enabled false
+omarchy bar set drfreema.standup intervalMinutes 20
+omarchy bar set drfreema.standup enabled false
 ```
 
 ## Move or remove
 
 ```sh
-omarchy bar move dirk.standup --section left
-omarchy plugin remove dirk.standup
+omarchy bar move drfreema.standup --section left
+omarchy plugin remove drfreema.standup
 ```
 
 Removing the plugin leaves `~/.local/state/omarchy/standup.json` in place, so a

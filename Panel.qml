@@ -7,7 +7,7 @@ import qs.Ui
 // and command.
 Panel {
   id: root
-  moduleName: "dirk.standup"
+  moduleName: "drfreema.standup"
   // One IPC target is enough for the plugin and the service owns it, so the
   // panel's generic open/close handlers stay off.
   manageIpc: false

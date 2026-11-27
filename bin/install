@@ -8,7 +8,7 @@
 
 set -euo pipefail
 
-id="dirk.standup"
+id="drfreema.standup"
 src="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 plugins_dir="$HOME/.config/omarchy/plugins"
 dest="$plugins_dir/$id"
@@ -148,5 +148,5 @@ else
   echo "omarchy-shell is not running. Stand Up is installed and will appear on the bar at the next login."
 fi
 
-echo "Log:    journalctl --user -f -g 'dirk.standup'"
+echo "Log:    journalctl --user -f -g 'drfreema.standup'"
 echo "Status: omarchy-shell standup status"
