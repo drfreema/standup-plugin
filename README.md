@@ -9,11 +9,24 @@ first.
 
 ## Install
 
+Install from the Omarchy plugin marketplace:
+
+```sh
+omarchy plugin add https://github.com/drfreema/standup-plugin.git --enable
+```
+
+This clones the repository's current HEAD, validates it locally, installs it,
+and puts the widget in the bar. Remove it with
+`omarchy plugin remove drfreema.standup`.
+
+From a local checkout, the included installer copies the plugin into
+`~/.config/omarchy/plugins`:
+
 ```sh
 bin/install
 ```
 
-The installer asks where on the bar the widget should sit:
+It asks where on the bar the widget should sit:
 
 - right of the clock (default)
 - left of the clock
@@ -77,6 +90,8 @@ Only the key you name is changed: a command like `omarchy bar set
 drfreema.standup intervalMinutes 20` leaves the chime and screen-lock switches
 set in the panel alone.
 
+## Screen lock
+
 **Lock the screen** is off by default. When it is on, a scheduled reminder
 notifies and chimes as usual, then locks the session after a 60-second grace
 period. Press **I walked**, **Snooze 5 min**, pause the reminder, or change the
@@ -123,6 +138,18 @@ reinstall keeps your interval. Delete that file to start from the defaults.
 - `i18n/en.json` holds every visible string and the notification text, read
   through Omarchy's own `Translations`, so a language switch applies live and
   other languages can be added as `i18n/<code>.json`.
+
+## Dependencies
+
+- Omarchy Quattro shell (Quickshell 0.3.x), `bash`, and `jq`
+- Omarchy helpers: `omarchy-notification-send`, `omarchy-system-lock`, and
+  `omarchy-hyprland-session-locked` (which uses `hyprctl`)
+- A freedesktop audio player for the chime: `pw-play`, `paplay`, or
+  `canberra-gtk-play`
+- `rsync`, only for the optional local `bin/install`
+
+The plugin uses no `sudo`, makes no network calls at runtime, and never writes
+`shell.json`. Its only state file is `~/.local/state/omarchy/standup.json`.
 
 ## Test
 
