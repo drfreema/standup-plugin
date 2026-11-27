@@ -16,7 +16,8 @@ omarchy plugin add https://github.com/drfreema/standup-plugin.git --enable
 ```
 
 This clones the repository's current HEAD, validates it locally, installs it,
-and puts the widget in the bar. Remove it with
+and puts the widget in the center of the bar. Move it with
+`omarchy bar move drfreema.standup --section <section>`. Remove it with
 `omarchy plugin remove drfreema.standup`.
 
 From a local checkout, the included installer copies the plugin into
