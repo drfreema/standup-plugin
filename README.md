@@ -3,7 +3,9 @@
 A small walking reminder for the Omarchy bar. A walking icon sits in the bar;
 click it to set how often it should nudge you, or to turn it off. When the
 interval is up you get an Omarchy notification with **Show**, **I walked**, and
-**Snooze 5 min**, plus a short chime.
+**Snooze 5 min**, plus a short chime. If you turn on **Lock the screen**, the
+session locks a minute after the reminder unless you mark the walk as done
+first.
 
 ## Install
 
@@ -35,7 +37,7 @@ plugin folder instead of copying it, so a save is enough to reload the plugin.
 | Left click the bar icon | Open the timer panel |
 | Right click | Pause or resume without opening the panel |
 | Middle click | Send a reminder now, to try the notification and chime |
-| In the panel | On/off, chime on/off, presets 15/30/45/60 minutes, a custom 1–480 minute interval, reset, snooze |
+| In the panel | On/off, chime on/off, screen lock on/off, presets 15/30/45/60 minutes, a custom 1–480 minute interval, reset, snooze |
 
 The countdown survives a shell restart: the service keeps its state in
 `~/.local/state/omarchy/standup.json`. Settings shown in `shell.json` are the
@@ -51,13 +53,16 @@ omarchy-shell standup status
 omarchy-shell standup enable
 omarchy-shell standup disable
 omarchy-shell standup setInterval 45
+omarchy-shell standup setSound false
+omarchy-shell standup setLockScreen true
 omarchy-shell standup snooze 10
 omarchy-shell standup done
 omarchy-shell standup remindNow
 ```
 
 `omarchy-shell standup status` returns JSON with `enabled`, `intervalMinutes`,
-`sound`, `due`, `nextAt`, `remainingSeconds`, `nextAtTime`, and `statePath`.
+`sound`, `lockScreen`, `due`, `nextAt`, `remainingSeconds`, `nextAtTime`, and
+`statePath`.
 
 Settings can also be written with the bar's own command. The widget notices
 the change on its next five-second tick, even while the reminder is paused:
@@ -65,7 +70,21 @@ the change on its next five-second tick, even while the reminder is paused:
 ```sh
 omarchy bar set drfreema.standup intervalMinutes 20
 omarchy bar set drfreema.standup enabled false
+omarchy bar set drfreema.standup lockScreen true
 ```
+
+## Screen lock
+
+**Lock the screen** is off by default. When it is on, a scheduled reminder
+notifies and chimes as usual, then locks the session after a 60-second grace
+period. Press **I walked**, **Snooze 5 min**, pause the reminder, or change the
+interval during that minute and the lock is called off. The grace period is not
+persisted, so restarting the shell while it runs cancels the pending lock.
+
+The lock goes through `omarchy system lock`, so the keyboard layout is reset,
+1Password is locked, and the screensaver is suppressed, just as when you lock
+the desktop yourself. A manual **Remind me now** (middle-click) never locks: it
+is there to try the notification, not to throw you out of your session.
 
 ## Move or remove
 

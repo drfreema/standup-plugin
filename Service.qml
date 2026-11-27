@@ -37,6 +37,7 @@ QtObject {
   property bool enabled: true
   property int intervalMinutes: Model.DEFAULT_MINUTES
   property bool sound: true
+  property bool lockScreen: false
   // Epoch milliseconds, persisted so the countdown survives a shell restart.
   property real nextAt: 0
   // True from the moment a reminder fires until it is walked or snoozed.
@@ -69,6 +70,17 @@ QtObject {
     repeat: true
     running: root.loaded
     onTriggered: root.check()
+  }
+
+  // The grace period between the reminder and the lock. It gives the owner
+  // time to press "I walked" or "Snooze", so the notification's actions still
+  // mean something when locking is on. Deliberately not persisted: a shell
+  // restart during the grace period drops the pending lock, which is the safe
+  // direction to fail in.
+  property Timer lockTimer: Timer {
+    interval: 60000
+    repeat: false
+    onTriggered: root.lockNow()
   }
 
   // Written with setText() and read once at startup. watchChanges stays off:
@@ -107,6 +119,7 @@ QtObject {
       root.enabled = Model.boolSetting(saved.enabled, true)
       root.intervalMinutes = Model.clampMinutes(saved.intervalMinutes)
       root.sound = Model.boolSetting(saved.sound, true)
+      root.lockScreen = Model.boolSetting(saved.lockScreen, false)
       root.due = saved.due === true
       root.nextAt = Number(saved.nextAt) || 0
       root.lastEntryCore = typeof saved.entry === "string"
@@ -116,6 +129,7 @@ QtObject {
       root.enabled = entryCore ? entryCore.enabled : true
       root.intervalMinutes = entryCore ? entryCore.intervalMinutes : root.defaultMinutes
       root.sound = entryCore ? entryCore.sound : true
+      root.lockScreen = entryCore ? entryCore.lockScreen : false
       root.due = !!(entry && entry.due === true)
       root.nextAt = Number(entry && entry.nextAt) || 0
       root.lastEntryCore = entryJson
@@ -175,14 +189,15 @@ QtObject {
     return null
   }
 
-  // Only the three settings the bar entry owns. `due` and `nextAt` are this
+  // Only the settings the bar entry owns. `due` and `nextAt` are this
   // service's business and are never read back out of the bar config.
   function coreOf(entry) {
     if (!entry) return null
     return {
       enabled: Model.boolSetting(entry.enabled, true),
       intervalMinutes: Model.clampMinutes(entry.intervalMinutes),
-      sound: Model.boolSetting(entry.sound, true)
+      sound: Model.boolSetting(entry.sound, true),
+      lockScreen: Model.boolSetting(entry.lockScreen, false)
     }
   }
 
@@ -191,7 +206,8 @@ QtObject {
     return JSON.stringify({
       enabled: Model.boolSetting(core.enabled, true),
       intervalMinutes: Model.clampMinutes(core.intervalMinutes),
-      sound: Model.boolSetting(core.sound, true)
+      sound: Model.boolSetting(core.sound, true),
+      lockScreen: Model.boolSetting(core.lockScreen, false)
     })
   }
 
@@ -203,7 +219,7 @@ QtObject {
   }
 
   // Apply only the keys that differ from the entry we saw last. The bar entry
-  // carries all three settings at once, so adopting it wholesale would let a
+  // carries all four settings at once, so adopting it wholesale would let a
   // stale value overwrite a newer one from the panel.
   function applyEntryCore(core, previous) {
     if (!core) return false
@@ -211,10 +227,13 @@ QtObject {
     var enabledChanged = !prev || core.enabled !== prev.enabled
     var intervalChanged = !prev || core.intervalMinutes !== prev.intervalMinutes
     var soundChanged = !prev || core.sound !== prev.sound
-    if (!enabledChanged && !intervalChanged && !soundChanged) return false
+    var lockChanged = !prev || core.lockScreen !== prev.lockScreen
+    if (!enabledChanged && !intervalChanged && !soundChanged && !lockChanged) return false
 
     root.intervalMinutes = core.intervalMinutes
     root.sound = core.sound
+    root.lockScreen = core.lockScreen
+    if (!root.lockScreen) root.lockTimer.stop()
     if (enabledChanged) root.enabled = core.enabled
     if (enabledChanged || intervalChanged) {
       root.due = false
@@ -239,6 +258,7 @@ QtObject {
       enabled: root.enabled,
       intervalMinutes: root.intervalMinutes,
       sound: root.sound,
+      lockScreen: root.lockScreen,
       due: root.due,
       nextAt: Math.round(root.nextAt),
       entry: entry
@@ -277,12 +297,13 @@ QtObject {
     if (!root.enabled) return
     var now = Date.now()
     root.remainingSeconds = Model.remainingSeconds(root.nextAt, now)
-    if (Model.isOverdue(root.nextAt, now)) root.fire()
+    if (Model.isOverdue(root.nextAt, now)) root.fire(true)
   }
 
-  function fire() {
+  function fire(withLock) {
     if (!root.loaded) return
     var now = Date.now()
+    root.lockTimer.stop()
     root.due = true
     root.remainingSeconds = 0
     // Schedule the next break before the notification goes out, so ignoring
@@ -308,6 +329,19 @@ QtObject {
     Quickshell.execDetached(args)
 
     if (root.sound) root.chime()
+    // A manual "Remind me now" is a preview: it never locks the screen. A
+    // scheduled reminder does, after the grace period, and the check at the
+    // end of that period also catches "I walked", "Snooze", a pause, or an
+    // interval change made in the meantime.
+    if (withLock === true && root.lockScreen && root.enabled) root.lockTimer.restart()
+  }
+
+  function lockNow() {
+    if (!root.loaded || !root.due || !root.lockScreen || !root.enabled) return
+    // The desktop's own lock path, so the keyboard layout is reset, 1Password
+    // is locked, and the screensaver is suppressed exactly as `omarchy system
+    // lock` does it.
+    Quickshell.execDetached(["omarchy-system-lock"])
   }
 
   // A fixed command, never built from user text: whichever of the usual
@@ -330,6 +364,7 @@ QtObject {
     }
     root.enabled = next
     root.due = false
+    root.lockTimer.stop()
     if (next) {
       root.nextAt = Model.nextAtAfter(Date.now(), root.intervalMinutes)
       root.remainingSeconds = Model.remainingSeconds(root.nextAt, Date.now())
@@ -349,6 +384,7 @@ QtObject {
     if (minutes === root.intervalMinutes) return "ok"
     root.intervalMinutes = minutes
     root.due = false
+    root.lockTimer.stop()
     if (root.enabled) {
       root.nextAt = Model.nextAtAfter(Date.now(), minutes)
       root.remainingSeconds = Model.remainingSeconds(root.nextAt, Date.now())
@@ -363,9 +399,17 @@ QtObject {
     return "ok"
   }
 
+  function setLockScreen(value) {
+    root.lockScreen = value === true || value === "true" || value === 1 || value === "1" || value === "on"
+    if (!root.lockScreen) root.lockTimer.stop()
+    root.save()
+    return "ok"
+  }
+
   // The break is over: count a full interval from now.
   function done() {
     root.due = false
+    root.lockTimer.stop()
     root.nextAt = Model.nextAtAfter(Date.now(), root.intervalMinutes)
     root.remainingSeconds = Model.remainingSeconds(root.nextAt, Date.now())
     root.save()
@@ -375,6 +419,7 @@ QtObject {
   function snooze(minutes) {
     var length = Model.clampMinutes(minutes, root.snoozeMinutes)
     root.due = false
+    root.lockTimer.stop()
     root.nextAt = Model.nextAtAfter(Date.now(), length)
     root.remainingSeconds = Model.remainingSeconds(root.nextAt, Date.now())
     root.save()
@@ -382,7 +427,7 @@ QtObject {
   }
 
   function remindNow() {
-    root.fire()
+    root.fire(false)
     return "ok"
   }
 
@@ -391,6 +436,7 @@ QtObject {
       enabled: root.enabled,
       intervalMinutes: root.intervalMinutes,
       sound: root.sound,
+      lockScreen: root.lockScreen,
       due: root.due,
       nextAt: Math.round(root.nextAt),
       remainingSeconds: root.remainingSeconds,
@@ -412,5 +458,6 @@ QtObject {
     function toggle(): string { return root.toggle() }
     function setInterval(minutes: string): string { return root.setInterval(minutes) }
     function setSound(on: string): string { return root.setSound(on) }
+    function setLockScreen(on: string): string { return root.setLockScreen(on) }
   }
 }

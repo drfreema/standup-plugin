@@ -20,6 +20,8 @@
   "panel.toggleBody": "A nudge to stand up and walk around.",
   "panel.sound": "Play a chime",
   "panel.soundBody": "A short sound with the reminder.",
+  "panel.lock": "Lock the screen",
+  "panel.lockBody": "Locks the session if you haven't marked the walk as done.",
   "panel.interval": "Remind me every",
   "panel.custom": "Custom (minutes)",
   "panel.walked": "I walked",

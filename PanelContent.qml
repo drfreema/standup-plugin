@@ -150,6 +150,17 @@ PanelKeyCatcher {
       onClicked: if (root.service) root.service.setSound(!root.service.sound)
     }
 
+    Toggle {
+      width: parent.width
+      label: root.strings.t("panel.lock", "Lock the screen")
+      description: root.strings.t("panel.lockBody", "Locks the session if you haven't marked the walk as done.")
+      checked: root.service ? root.service.lockScreen === true : false
+      foreground: root.foreground
+      accent: root.accent
+      fontFamily: root.fontFamily
+      onClicked: if (root.service) root.service.setLockScreen(!root.service.lockScreen)
+    }
+
     PanelSeparator {
       foreground: root.foreground
     }
